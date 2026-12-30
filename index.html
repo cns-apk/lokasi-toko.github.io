@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LOKASI TOKO - Konfirmasi Faktur</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    html, body, #app { height: 100%; margin: 0; }
+    #map { height: 100%; width: 100%; min-height: 460px; z-index: 1; }
+    .route-badge {
+      background: #312e81; color: #fff; font-weight: 700; font-size: 11px;
+      border-radius: 9999px; width: 24px; height: 24px; display: flex;
+      align-items: center; justify-content: center; border: 2px solid #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,.35);
+    }
+    .route-label {
+      background: rgba(15, 23, 42, 0.92);
+      color: #fff;
+      border: 1px solid #fff;
+      border-radius: 6px;
+      padding: 1px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    }
+    .route-label::before {
+      border-top-color: rgba(15, 23, 42, 0.92);
+    }
+    .leaflet-tooltip-pane.hide-route-labels .route-label {
+      display: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+  <div id="app" class="flex flex-col h-screen overflow-hidden">
+    <header class="bg-slate-900 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold">LT</div>
+        <div>
+          <h1 class="text-base font-bold leading-tight">LOKASI TOKO</h1>
+          <p class="text-[11px] text-slate-300">
+            Kantor: -7.7021411, 113.9172077 • Toko: <span id="metaFile">LOKASI TOKO.csv</span> (<span id="metaUpdate">-</span>) • AR: <span id="metaArFile">SALDO AR.csv</span> (<span id="metaArUpdate">-</span>)
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnMenuAll" onclick="switchMenu('all')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white">LOKASI SEMUA TOKO</button>
+        <button id="btnMenuTarget" onclick="switchMenu('target')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700">TARGET KONFIRMASI</button>
+        <button onclick="loadData()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white">Refresh</button>
+      </div>
+    </header>
+
+    <div class="flex flex-1 min-h-0 flex-col lg:flex-row">
+      <aside class="w-full lg:w-96 bg-white border-r border-slate-200 flex flex-col overflow-y-auto p-3 gap-3">
+        <!-- Ringkasan -->
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-slate-50 border rounded-lg p-2">
+            <div class="text-[11px] text-slate-500">Toko</div>
+            <div id="statCount" class="text-lg font-bold text-indigo-700">0</div>
+          </div>
+          <div class="bg-slate-50 border rounded-lg p-2">
+            <div id="statSecondLabel" class="text-[11px] text-slate-500">Total Jarak</div>
+            <div id="statDist" class="text-sm font-bold text-slate-800 mt-1">-</div>
+          </div>
+          <div class="bg-slate-50 border rounded-lg p-2">
+            <div class="text-[11px] text-slate-500">Mode</div>
+            <div id="statMode" class="text-xs font-bold text-slate-700 mt-1">SEMUA</div>
+          </div>
+        </div>
+
+        <!-- Upload & Timpa LOKASI TOKO.csv -->
+        <div class="border rounded-lg p-3 bg-slate-50 space-y-2">
+          <div class="text-xs font-bold text-slate-700">Upload &amp; Timpa (LOKASI TOKO.csv)</div>
+          <input id="csvFileInput" type="file" accept=".csv,.txt" class="block w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-2.5 file:rounded file:border-0 file:bg-indigo-600 file:text-white file:font-semibold" />
+          <button onclick="handleUploadToko()" class="w-full py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white">Upload &amp; Overwrite Lokasi Toko</button>
+        </div>
+
+        <!-- Upload & Timpa SALDO AR.csv -->
+        <div class="border border-amber-200 rounded-lg p-3 bg-amber-50/70 space-y-2">
+          <div class="text-xs font-bold text-amber-900">Upload &amp; Timpa (SALDO AR.csv)</div>
+          <input id="arFileInput" type="file" accept=".csv,.txt" class="block w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-2.5 file:rounded file:border-0 file:bg-amber-600 file:text-white file:font-semibold" />
+          <button onclick="handleUploadAr()" class="w-full py-1.5 rounded-lg text-xs font-semibold bg-amber-700 hover:bg-amber-600 text-white">Upload &amp; Overwrite Saldo AR</button>
+        </div>
+
+        <!-- Export Kunjungan per Bulan (.xls) -->
+        <div class="border border-emerald-200 rounded-lg p-3 bg-emerald-50/70 space-y-2">
+          <div class="text-xs font-bold text-emerald-900">Export Kunjungan (.xls)</div>
+          <div class="flex gap-2">
+            <input id="exportMonth" type="month" class="flex-1 text-xs border border-emerald-300 rounded px-2 py-1.5 bg-white" />
+            <button onclick="handleExportKunjungan()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white">Export .xls</button>
+          </div>
+          <p class="text-[10px] text-emerald-800">Hanya status <b>TERKONFIRMASI</b> yang masuk export. Format 4 divisi (<b>M1 BIS, M1 CWC, M245, M3</b>) dipetakan dari <b>TEAMNAME</b> di SALDO AR.csv.</p>
+        </div>
+
+        <!-- Panel Target Konfirmasi (INVNO) -->
+        <div id="targetPanel" class="hidden border border-indigo-200 rounded-lg p-3 bg-indigo-50/60 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-indigo-900">Target No. Faktur (INVNO)</span>
+            <button onclick="clearTargets()" class="text-[11px] font-semibold text-rose-600 hover:underline">Kosongkan</button>
+          </div>
+          <textarea id="targetInput" rows="3" placeholder="Masukkan No. Faktur (INVNO) dipisah koma / baris baru" class="w-full text-xs rounded border border-indigo-200 p-2 bg-white"></textarea>
+          <button onclick="saveTargets()" class="w-full py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white">Simpan &amp; Tampilkan di Peta</button>
+          <div id="statSisaArBox" class="hidden text-[11px] bg-white border border-indigo-200 rounded px-2.5 py-1.5 font-semibold text-indigo-900">
+            Total Sisa AR Target: <span id="statSisaAr">Rp 0</span>
+          </div>
+          <p class="text-[11px] text-indigo-800">1 toko dengan beberapa faktur dihitung <b>1 titik</b>. Status <b>TERKONFIRMASI</b> maupun <b>TIDAK</b> otomatis hilang dari rute.</p>
+        </div>
+
+        <!-- Filter Dropdown -->
+        <div class="grid grid-cols-2 gap-2">
+          <select id="filterKab" onchange="onKabChange()" class="text-xs border rounded px-2 py-1.5 bg-white">
+            <option value="">Semua Kabupaten</option>
+          </select>
+          <select id="filterKec" onchange="loadData()" class="text-xs border rounded px-2 py-1.5 bg-white">
+            <option value="">Semua Kecamatan</option>
+          </select>
+          <select id="filterSls" onchange="loadData()" class="text-xs border rounded px-2 py-1.5 bg-white">
+            <option value="">Semua Salesman</option>
+          </select>
+          <input id="filterQ" oninput="loadData()" placeholder="Cari INVNO / Kode / Nama" class="text-xs border rounded px-2 py-1.5" />
+        </div>
+
+        <div id="outletList" class="space-y-2 flex-1"></div>
+
+        <footer class="text-[11px] text-slate-400 pt-2 border-t text-center">Created by Muhamad Arif</footer>
+      </aside>
+
+      <main class="flex-1 relative min-h-[420px]">
+        <div id="map"></div>
+
+        <!-- Overlay saat Target Konfirmasi belum diisi -->
+        <div id="emptyTargetOverlay" class="hidden absolute inset-0 z-[500] bg-slate-100/95 flex items-center justify-center p-6 text-center">
+          <div class="max-w-sm bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-2">
+            <div class="text-sm font-bold text-slate-800">Target Konfirmasi Belum Diisi</div>
+            <p class="text-xs text-slate-500">Masukkan daftar <b>No. Faktur (INVNO)</b> pada panel <b>Target Konfirmasi</b> di sebelah kiri lalu klik <b>Simpan &amp; Tampilkan di Peta</b>.</p>
+          </div>
+        </div>
+
+        <div id="toast" class="hidden fixed bottom-4 right-4 z-[9999] px-4 py-2.5 rounded-lg text-xs font-semibold text-white shadow-lg bg-slate-900"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Konfirmasi Faktur -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-[10000] bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl max-w-md w-full p-4 space-y-3 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold">Konfirmasi Faktur</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-sm">✕</button>
+      </div>
+      <div id="modalOutletInfo" class="text-xs bg-slate-50 border rounded p-2 space-y-0.5"></div>
+      <input id="mCustNo" type="hidden" />
+      <input id="mInvNo" type="hidden" />
+      <select id="mStatus" class="w-full text-xs border rounded px-2.5 py-2">
+        <option value="TERKONFIRMASI">TERKONFIRMASI</option>
+        <option value="TIDAK">TIDAK</option>
+      </select>
+      <input id="mNoFaktur" placeholder="No. Faktur (INVNO)" class="w-full text-xs border rounded px-2.5 py-2" />
+      <select id="mAdaCatatan" onchange="onCatatanOptionChange()" class="w-full text-xs border rounded px-2.5 py-2 bg-white">
+        <option value="TIDAK">Catatan: Tidak</option>
+        <option value="ADA">Catatan: Ada</option>
+      </select>
+      <textarea id="mCatatan" rows="2" placeholder="Catatan konfirmasi" class="hidden w-full text-xs border rounded px-2.5 py-2"></textarea>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal()" class="px-3 py-1.5 text-xs rounded border">Batal</button>
+        <button onclick="submitConfirm()" class="px-3 py-1.5 text-xs rounded bg-indigo-600 text-white font-semibold">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbwjH1sJBeqzrGPsBfljYSYvyiaUUYOmtRrZIiH0ViwpA6BzP5N0QfMOMWVXv1oL8nDimw/exec';
+    const OFFICE = { lat: -7.7021411, lng: 113.9172077 };
+    let currentMenu = 'all';
+    let map, markersLayer, routeLayer;
+    let currentData = [];
+    let allDropdownOptions = { kab: [], kecByKab: {}, allKec: [], sls: [] };
+
+    async function gasCall(action, payload, method) {
+      const httpMethod = method || 'POST';
+      let url = API_URL;
+      const options = {
+        method: httpMethod,
+        redirect: 'follow'
+      };
+
+      if (httpMethod === 'GET') {
+        const params = new URLSearchParams({
+          action: action,
+          payload: JSON.stringify(payload || {})
+        });
+        url += (url.includes('?') ? '&' : '?') + params.toString();
+      } else {
+        options.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
+        options.body = JSON.stringify({ action: action, payload: payload || {} });
+      }
+
+      const resp = await fetch(url, options);
+      if (!resp.ok) {
+        throw new Error('HTTP ' + resp.status + ' saat menghubungi Apps Script.');
+      }
+      const text = await resp.text();
+      try {
+        return JSON.parse(text);
+      } catch (e) {
+        throw new Error('Respons Apps Script bukan JSON valid.');
+      }
+    }
+
+    function initMap() {
+      map = L.map('map').setView([OFFICE.lat, OFFICE.lng], 12);
+      const googleLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', { maxZoom: 20, attribution: 'Google Maps' });
+      const esriLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' });
+      googleLayer.on('tileerror', function() { if (!map.hasLayer(esriLayer)) esriLayer.addTo(map); });
+      googleLayer.addTo(map);
+
+      markersLayer = L.layerGroup().addTo(map);
+      routeLayer = L.layerGroup().addTo(map);
+
+      L.circleMarker([OFFICE.lat, OFFICE.lng], { radius: 9, color: '#fff', weight: 2, fillColor: '#dc2626', fillOpacity: 1 })
+        .bindPopup('<b>Kantor CNS Situbondo M3</b><br>-7.7021411, 113.9172077')
+        .addTo(map);
+
+      map.on('zoomend', syncRouteLabelsVisibility);
+    }
+
+    function syncRouteLabelsVisibility() {
+      const pane = map && map.getPane('tooltipPane');
+      if (!pane) return;
+      const shouldHide = !(currentMenu === 'target' && map.getZoom() >= 12);
+      pane.classList.toggle('hide-route-labels', shouldHide);
+    }
+
+    function formatRibuan(num) {
+      const n = Math.round(Number(num) || 0);
+      return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    }
+
+    function formatRupiah(num) {
+      return 'Rp ' + formatRibuan(num);
+    }
+
+    function escapeXml(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg, isErr) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'fixed bottom-4 right-4 z-[9999] px-4 py-2.5 rounded-lg text-xs font-semibold text-white shadow-lg ' + (isErr ? 'bg-rose-600' : 'bg-emerald-600');
+      el.classList.remove('hidden');
+      setTimeout(function() { el.classList.add('hidden'); }, 3500);
+    }
+
+    function switchMenu(menu) {
+      currentMenu = menu;
+      const isTarget = menu === 'target';
+      document.getElementById('targetPanel').classList.toggle('hidden', !isTarget);
+      document.getElementById('btnMenuAll').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold ' + (!isTarget ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700');
+      document.getElementById('btnMenuTarget').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold ' + (isTarget ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700');
+      document.getElementById('statMode').textContent = isTarget ? 'TARGET' : 'SEMUA';
+      document.getElementById('statSisaArBox').classList.toggle('hidden', !isTarget);
+      syncRouteLabelsVisibility();
+      loadData();
+    }
+
+    function parseTargetsInput(raw) {
+      return String(raw || '').split(/[\s,;\n\r\t|]+/).map(function(s) { return s.trim().toUpperCase(); }).filter(Boolean);
+    }
+
+    function updateDropdownOptions(items) {
+      const kabVal = document.getElementById('filterKab').value;
+      const kecVal = document.getElementById('filterKec').value;
+      const slsVal = document.getElementById('filterSls').value;
+
+      if (!kabVal && !kecVal && !slsVal && !document.getElementById('filterQ').value.trim()) {
+        const kabSet = new Set();
+        const kecSet = new Set();
+        const slsSet = new Set();
+        const kecByKab = {};
+
+        items.forEach(function(o) {
+          const kb = (o.kab || '').trim();
+          const kc = (o.kec || '').trim();
+          const sl = (o.slsName || '').trim();
+          if (kb) kabSet.add(kb);
+          if (kc) {
+            kecSet.add(kc);
+            if (kb) {
+              if (!kecByKab[kb]) kecByKab[kb] = new Set();
+              kecByKab[kb].add(kc);
+            }
+          }
+          if (sl) slsSet.add(sl);
+        });
+
+        if (kabSet.size > 0 || kecSet.size > 0 || slsSet.size > 0) {
+          allDropdownOptions = {
+            kab: Array.from(kabSet).sort(),
+            allKec: Array.from(kecSet).sort(),
+            kecByKab: Object.keys(kecByKab).reduce(function(acc, k) {
+              acc[k] = Array.from(kecByKab[k]).sort();
+              return acc;
+            }, {}),
+            sls: Array.from(slsSet).sort()
+          };
+        }
+      }
+
+      fillSelect('filterKab', allDropdownOptions.kab, 'Semua Kabupaten', kabVal);
+      const kecList = kabVal && allDropdownOptions.kecByKab[kabVal] ? allDropdownOptions.kecByKab[kabVal] : allDropdownOptions.allKec;
+      fillSelect('filterKec', kecList, 'Semua Kecamatan', kecVal);
+      fillSelect('filterSls', allDropdownOptions.sls, 'Semua Salesman', slsVal);
+    }
+
+    function fillSelect(id, options, placeholder, selectedValue) {
+      const sel = document.getElementById(id);
+      sel.innerHTML = '<option value="">' + placeholder + '</option>';
+      options.forEach(function(opt) {
+        const el = document.createElement('option');
+        el.value = opt;
+        el.textContent = opt;
+        if (opt === selectedValue) el.selected = true;
+        sel.appendChild(el);
+      });
+    }
+
+    function onKabChange() {
+      document.getElementById('filterKec').value = '';
+      loadData();
+    }
+
+    async function loadData() {
+      const targetRaw = document.getElementById('targetInput').value;
+      const targetList = parseTargetsInput(targetRaw);
+
+      if (currentMenu === 'target' && targetList.length === 0) {
+        document.getElementById('emptyTargetOverlay').classList.remove('hidden');
+        document.getElementById('statCount').textContent = '0';
+        document.getElementById('statDist').textContent = '-';
+        document.getElementById('statSisaAr').textContent = 'Rp 0';
+        document.getElementById('outletList').innerHTML = '<div class="text-xs text-slate-400 text-center py-6">Belum ada target yang diinput.</div>';
+        if (markersLayer) markersLayer.clearLayers();
+        if (routeLayer) routeLayer.clearLayers();
+        return;
+      }
+      document.getElementById('emptyTargetOverlay').classList.add('hidden');
+
+      const params = {
+        menu: currentMenu,
+        kab: document.getElementById('filterKab').value,
+        kec: document.getElementById('filterKec').value,
+        sls: document.getElementById('filterSls').value,
+        q: document.getElementById('filterQ').value.trim(),
+        targets: currentMenu === 'target' ? targetList : []
+      };
+
+      try {
+        const res = await gasCall('getMapPayload', params, 'GET');
+        if (!res || res.status !== 'ok') {
+          showToast((res && res.message) || 'Gagal memuat data.', true);
+          return;
+        }
+        document.getElementById('metaFile').textContent = res.sourceFile || 'LOKASI TOKO.csv';
+        document.getElementById('metaUpdate').textContent = res.updatedAt || '-';
+        document.getElementById('metaArFile').textContent = res.arFile || 'SALDO AR.csv';
+        document.getElementById('metaArUpdate').textContent = res.arUpdatedAt || '-';
+
+        if (currentMenu === 'all' && res.targets && res.targets.length > 0 && !document.getElementById('targetInput').value.trim()) {
+          document.getElementById('targetInput').value = res.targets.join('\n');
+        }
+
+        currentData = res.data || [];
+        updateDropdownOptions(currentData);
+        document.getElementById('statCount').textContent = currentData.length;
+        document.getElementById('statDist').textContent = (currentMenu === 'target' && res.totalDistanceKm != null) ? (res.totalDistanceKm + ' km') : '-';
+        document.getElementById('statSisaAr').textContent = formatRupiah(res.totalSisaAr || 0);
+        renderMapAndList(currentData);
+      } catch (err) {
+        showToast((err && err.message) || 'Error Apps Script', true);
+      }
+    }
+
+    function renderMapAndList(items) {
+      markersLayer.clearLayers();
+      routeLayer.clearLayers();
+      const listEl = document.getElementById('outletList');
+      listEl.innerHTML = '';
+      const bounds = [[OFFICE.lat, OFFICE.lng]];
+      const isTarget = currentMenu === 'target';
+
+      if (items.length === 0) {
+        listEl.innerHTML = '<div class="text-xs text-slate-400 text-center py-6">Tidak ada data yang cocok.</div>';
+        syncRouteLabelsVisibility();
+        return;
+      }
+
+      if (isTarget && items.length > 0) {
+        const coords = [[OFFICE.lat, OFFICE.lng]].concat(items.map(function(o) { return [o.lat, o.lng]; }));
+        L.polyline(coords, { color: '#4f46e5', weight: 4, opacity: 0.85, dashArray: '6,6' }).addTo(routeLayer);
+      }
+
+      items.forEach(function(o) {
+        const lat = parseFloat(String(o.lat).replace(',', '.'));
+        const lng = parseFloat(String(o.lng).replace(',', '.'));
+        if (isNaN(lat) || isNaN(lng)) return;
+        bounds.push([lat, lng]);
+
+        let marker;
+        if (isTarget && o.urutanKunjungan) {
+          const icon = L.divIcon({
+            className: '',
+            html: '<div class="route-badge">' + o.urutanKunjungan + '</div>',
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
+          });
+          marker = L.marker([lat, lng], { icon: icon });
+          const labelText = '#' + o.urutanKunjungan + ' ' + escapeXml(o.custName || o.custNo || '');
+          marker.bindTooltip(labelText, {
+            permanent: true,
+            direction: 'top',
+            offset: [0, -14],
+            className: 'route-label'
+          });
+        } else {
+          marker = L.circleMarker([lat, lng], { radius: 7, color: '#fff', weight: 1.5, fillColor: '#4f46e5', fillOpacity: 0.9 });
+        }
+
+        const gmapsUrl = 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng;
+
+        let popupHtml =
+          '<div class="text-xs space-y-1">' +
+          '<div class="font-bold">' + escapeXml(o.custNo) + ' - ' + escapeXml(o.custName) + '</div>' +
+          '<div>' + escapeXml(o.alamat || '-') + '</div>' +
+          '<div class="text-slate-600">' + escapeXml(o.kec || '-') + ' • ' + escapeXml(o.slsName || '-') + '</div>';
+
+        if (isTarget) {
+          popupHtml +=
+            (o.invNo ? '<div>Faktur (' + (o.jumlahFaktur || 1) + '): <b>' + escapeXml(o.invNo) + '</b></div>' : '') +
+            (o.sisaAr ? '<div>Total Sisa AR: <b>' + formatRupiah(o.sisaAr) + '</b></div>' : '') +
+            '<div>Status: <b>' + escapeXml(o.statusKonfirmasi || 'BELUM KONFIRMASI') + '</b></div>' +
+            (o.urutanKunjungan ? '<div>Urutan: <b>#' + o.urutanKunjungan + '</b> (' + o.jarakDariSebelumnyaKm + ' km)</div>' : '') +
+            '<div class="flex gap-1.5 mt-2">' +
+              '<a href="' + gmapsUrl + '" target="_blank" class="px-2.5 py-1 bg-emerald-600 text-white rounded text-[11px] font-semibold">Navigasi</a>' +
+              '<button onclick="openModal(\'' + escapeXml(o.custNo) + '\')" class="px-2.5 py-1 bg-indigo-600 text-white rounded text-[11px] font-semibold">Konfirmasi</button>' +
+            '</div>';
+        }
+        popupHtml += '</div>';
+
+        marker.bindPopup(popupHtml).addTo(markersLayer);
+
+        const card = document.createElement('div');
+        card.className = 'border rounded-lg p-2.5 bg-white hover:border-indigo-400 cursor-pointer text-xs space-y-1';
+        if (isTarget) {
+          card.innerHTML =
+            '<div class="flex justify-between font-bold"><span>' + (o.urutanKunjungan ? ('#' + o.urutanKunjungan + ' ') : '') + escapeXml(o.custNo) + '</span><span class="text-indigo-700">' + (o.jumlahFaktur > 1 ? o.jumlahFaktur + ' Faktur' : '1 Faktur') + '</span></div>' +
+            '<div class="font-semibold text-slate-800">' + escapeXml(o.custName) + '</div>' +
+            (o.invNo ? '<div class="text-[11px] text-slate-600">Faktur: ' + escapeXml(o.invNo) + '</div>' : '') +
+            (o.sisaAr ? '<div class="text-amber-700 font-semibold">Sisa AR: ' + formatRupiah(o.sisaAr) + '</div>' : '') +
+            '<div class="text-slate-500">' + escapeXml(o.kec || '-') + ' • ' + escapeXml(o.slsName || '-') + '</div>' +
+            '<div class="flex gap-1.5 pt-1">' +
+              '<a href="' + gmapsUrl + '" target="_blank" onclick="event.stopPropagation()" class="px-2 py-1 bg-emerald-600 text-white rounded text-[11px] font-semibold">Navigasi</a>' +
+              '<button onclick="event.stopPropagation(); openModal(\'' + escapeXml(o.custNo) + '\')" class="px-2 py-1 bg-indigo-600 text-white rounded text-[11px] font-semibold">Konfirmasi</button>' +
+            '</div>';
+        } else {
+          card.innerHTML =
+            '<div class="font-bold text-slate-800">' + escapeXml(o.custNo) + ' - ' + escapeXml(o.custName) + '</div>' +
+            '<div class="text-slate-500">' + escapeXml(o.kec || '-') + ' • ' + escapeXml(o.slsName || '-') + '</div>';
+        }
+        card.onclick = function() {
+          map.setView([lat, lng], 16);
+          marker.openPopup();
+        };
+        listEl.appendChild(card);
+      });
+
+      if (bounds.length > 1) {
+        map.fitBounds(bounds, { padding: [30, 30] });
+      }
+      syncRouteLabelsVisibility();
+    }
+
+    function handleUploadToko() {
+      const input = document.getElementById('csvFileInput');
+      const file = input.files && input.files[0];
+      if (!file) return showToast('Pilih file LOKASI TOKO.csv terlebih dahulu.', true);
+
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        const text = e.target.result || '';
+        try {
+          const res = await gasCall('uploadAndOverwriteCsv', { csvText: text }, 'POST');
+          showToast('Upload Lokasi Toko OK: ' + (res.rows || 0) + ' baris valid.');
+          input.value = '';
+          loadData();
+        } catch (err) {
+          showToast('Gagal upload: ' + ((err && err.message) || err), true);
+        }
+      };
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    function handleUploadAr() {
+      const input = document.getElementById('arFileInput');
+      const file = input.files && input.files[0];
+      if (!file) return showToast('Pilih file SALDO AR.csv terlebih dahulu.', true);
+
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        const text = e.target.result || '';
+        try {
+          const res = await gasCall('uploadAndOverwriteArCsv', { csvText: text }, 'POST');
+          showToast('Upload Saldo AR OK: ' + (res.rows || 0) + ' faktur.');
+          input.value = '';
+          loadData();
+        } catch (err) {
+          showToast('Gagal upload AR: ' + ((err && err.message) || err), true);
+        }
+      };
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    async function handleExportKunjungan() {
+      const monthVal = document.getElementById('exportMonth').value;
+      if (!monthVal) return showToast('Pilih bulan terlebih dahulu.', true);
+
+      showToast('Menyiapkan export bulan ' + monthVal + '...');
+      try {
+        const res = await gasCall('exportKunjunganByMonth', { month: monthVal }, 'GET');
+        if (!res || !res.visits || res.visits.length === 0) {
+          return showToast('Tidak ada data TERKONFIRMASI pada bulan ' + monthVal + '.', true);
+        }
+
+        let bodyRows = '';
+        res.visits.forEach(function(v) {
+          v.divisiRows.forEach(function(d, idx) {
+            const lbrText = d.lbr > 0 ? (d.lbr + ' LBR') : '';
+            const nilaiText = d.lbr > 0 ? ('Rp ' + formatRibuan(d.nilai)) : '';
+
+            bodyRows += '<tr>';
+            if (idx === 0) {
+              bodyRows +=
+                '<td rowspan="4" style="text-align:center; vertical-align:middle; border:1px solid #000;">' + escapeXml(v.tglKunjungan) + '</td>' +
+                '<td rowspan="4" style="text-align:center; vertical-align:middle; border:1px solid #000; mso-number-format:\'\\@\';">' + escapeXml(v.custNo) + '</td>' +
+                '<td rowspan="4" style="text-align:center; vertical-align:middle; border:1px solid #000;">' + escapeXml(v.custName) + '</td>';
+            }
+            bodyRows +=
+              '<td style="text-align:center; border:1px solid #000;">' + escapeXml(d.divisi) + '</td>' +
+              '<td style="text-align:center; border:1px solid #000;">' + escapeXml(lbrText) + '</td>' +
+              '<td style="text-align:right; border:1px solid #000;">' + escapeXml(nilaiText) + '</td>' +
+            '</tr>';
+          });
+        });
+
+        const xlsHtml =
+          '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+          'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
+          'xmlns="http://www.w3.org/TR/REC-html40">' +
+          '<head><meta charset="utf-8" /></head>' +
+          '<body>' +
+          '<table style="border-collapse:collapse; font-family:Calibri, Arial, sans-serif; font-size:11pt;">' +
+            '<thead>' +
+              '<tr style="background-color:#CCCCFF; font-weight:bold; text-align:center;">' +
+                '<th style="border:1px solid #000; padding:6px 12px;">Tgl Kunjungan</th>' +
+                '<th style="border:1px solid #000; padding:6px 10px;">Kode Cust</th>' +
+                '<th style="border:1px solid #000; padding:6px 18px;">Nama Cust</th>' +
+                '<th style="border:1px solid #000; padding:6px 10px;">DIVISI</th>' +
+                '<th style="border:1px solid #000; padding:6px 10px;">Jumlah lbr Faktur</th>' +
+                '<th style="border:1px solid #000; padding:6px 12px;">Jumlah Nilai Faktur (Rp.)</th>' +
+              '</tr>' +
+            '</thead>' +
+            '<tbody>' + bodyRows + '</tbody>' +
+          '</table>' +
+          '</body></html>';
+
+        const blob = new Blob([xlsHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'EXPORT_KUNJUNGAN_' + monthVal + '.xls';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        showToast('Export berhasil (' + res.totalVisits + ' kunjungan toko).');
+      } catch (err) {
+        showToast('Gagal export: ' + ((err && err.message) || err), true);
+      }
+    }
+
+    async function saveTargets() {
+      const raw = document.getElementById('targetInput').value;
+      try {
+        const res = await gasCall('saveTargetInvoices', { raw: raw }, 'POST');
+        showToast('Target tersimpan (' + (res.totalTargets || 0) + ' kode).');
+        loadData();
+      } catch (err) {
+        showToast((err && err.message) || 'Gagal simpan target', true);
+      }
+    }
+
+    async function clearTargets() {
+      document.getElementById('targetInput').value = '';
+      try {
+        await gasCall('saveTargetInvoices', { raw: '' }, 'POST');
+        showToast('Target dikosongkan.');
+        loadData();
+      } catch (err) {
+        showToast((err && err.message) || 'Gagal mengosongkan target', true);
+      }
+    }
+
+    function onCatatanOptionChange() {
+      const ada = document.getElementById('mAdaCatatan').value === 'ADA';
+      const ta = document.getElementById('mCatatan');
+      ta.classList.toggle('hidden', !ada);
+      if (!ada) ta.value = '';
+    }
+
+    function openModal(custNo) {
+      const found = currentData.find(function(x) { return x.custNo === custNo; });
+      if (!found) return;
+      document.getElementById('mCustNo').value = found.custNo || '';
+      document.getElementById('mInvNo').value = found.invNo || '';
+      document.getElementById('mNoFaktur').value = found.invNo || '';
+      document.getElementById('modalOutletInfo').innerHTML =
+        '<div class="font-bold">' + escapeXml(found.custNo) + ' - ' + escapeXml(found.custName) + '</div>' +
+        (found.invNo ? '<div>Faktur (' + (found.jumlahFaktur || 1) + '): <b>' + escapeXml(found.invNo) + '</b></div>' : '') +
+        (found.sisaAr ? '<div>Total Sisa AR: <b>' + formatRupiah(found.sisaAr) + '</b></div>' : '');
+      document.getElementById('mStatus').value = 'TERKONFIRMASI';
+
+      const existingNote = found.catatanKonfirmasi || '';
+      const hasNote = existingNote.trim().length > 0;
+      document.getElementById('mAdaCatatan').value = hasNote ? 'ADA' : 'TIDAK';
+      document.getElementById('mCatatan').value = existingNote;
+      onCatatanOptionChange();
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('confirmModal').classList.add('hidden');
+    }
+
+    function submitConfirm() {
+      const adaCatatan = document.getElementById('mAdaCatatan').value === 'ADA';
+      const payload = {
+        custNo: document.getElementById('mCustNo').value,
+        invNo: document.getElementById('mNoFaktur').value.trim(),
+        noFaktur: document.getElementById('mNoFaktur').value.trim(),
+        statusKonfirmasi: document.getElementById('mStatus').value,
+        petugas: '',
+        catatan: adaCatatan ? document.getElementById('mCatatan').value.trim() : ''
+      };
+
+      const finish = async function(p) {
+        try {
+          await gasCall('saveConfirmFaktur', p, 'POST');
+          closeModal();
+          showToast('Konfirmasi faktur tersimpan.');
+          loadData();
+        } catch (err) {
+          showToast((err && err.message) || 'Gagal simpan konfirmasi', true);
+        }
+      };
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          function(pos) {
+            payload.latKonfirmasi = pos.coords.latitude;
+            payload.lngKonfirmasi = pos.coords.longitude;
+            finish(payload);
+          },
+          function() { finish(payload); },
+          { timeout: 4000 }
+        );
+      } else {
+        finish(payload);
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', function() {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      document.getElementById('exportMonth').value = yyyy + '-' + mm;
+
+      initMap();
+      loadData();
+    });
+  </script>
+</body>
+</html>
